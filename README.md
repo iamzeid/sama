@@ -1,6 +1,31 @@
-# Sama — English Speaking & Accent Coach
+# Sama — Learning that feels like playing.
 
 A production-ready, Duolingo-like English speaking, accent reduction, and pronunciation web app powered by a **single LlamaIndex `FunctionAgent`** (`llama-index-core` + `llama-index-llms-google-genai`).
+
+## Preview
+
+
+| ![Level up your skills with fun, game-based challenges that keep you hooked.](./screenshots/fullscreen.jpeg) |
+|:--:|
+| *Level up your skills with fun, game-based challenges that keep you hooked.* |
+
+
+| ![Test your speaking and pronunciation capabilty.](./screenshots/speaking.png) |
+|:--:|
+| *Test your speaking and pronunciation capabilty.* |
+
+
+| ![Get instant feedback.](./screenshots/result.png) |
+|:--:|
+| *Get instant feedback.* |
+
+
+| ![Ask Sama how to pronunciation any tricky sounds.](./screenshots/ask-sama.png) |
+|:--:|
+| *Ask Sama how to pronunciation any tricky sounds.* |
+
+
+## Overview
 
 - **Default model:** `gemini-helium`
 - **Dynamic Model Picker:** Queries Google's official `models.list()` API endpoint (`GET /v1beta/models` via `google-genai`) with TTL caching and manual refresh, letting you switch to any available `generateContent` model at runtime.
