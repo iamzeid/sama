@@ -5,7 +5,7 @@ A production-ready, Duolingo-like English speaking, accent reduction, and pronun
 ## Preview
 
 
-| ![Level up your skills with fun, game-based challenges that keep you hooked.](./screenshots/fullscreen.jpeg) |
+| ![Level up your skills with fun, game-based challenges that keep you hooked.](./screenshots/hero-section.png) |
 |:--:|
 | *Level up your skills with fun, game-based challenges that keep you hooked.* |
 
