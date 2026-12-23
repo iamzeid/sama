@@ -1,0 +1,9 @@
+[project]
+name = "sama-speaking-coach"
+version = "1.0.0"
+description = "Single-agent LlamaIndex English speaking, accent reduction, and pronunciation coach."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

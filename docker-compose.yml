@@ -1,0 +1,20 @@
+services:
+  sama-coach:
+    build: .
+    container_name: sama-speaking-coach
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=production
+      - DATABASE_PATH=/app/data/sama.db
+      - DEFAULT_MODEL=${DEFAULT_MODEL:-gemini-helium}
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sama — English Speaking &amp; Accent Coach</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">S</div>
+      <div>
+        <div class="brand-title">Sama</div>
+        <div class="brand-sub">Speaking &amp; Accent Coach</div>
+      </div>
+    </div>
+
+    <div class="model-picker-wrap">
+      <label for="model-select" class="sr-only">Choose Gemini model</label>
+      <span class="picker-label">Model</span>
+      <select id="model-select" title="Models loaded from the official Gemini API endpoint">
+        <option value="gemini-helium">gemini-helium (Default)</option>
+      </select>
+      <button id="refresh-models-btn" class="icon-btn" type="button" title="Refresh models from official API">↻</button>
+    </div>
+
+    <div class="hud">
+      <div class="hud-pill streak" title="Daily speaking streak">
+        <span>🔥</span>
+        <span id="hud-streak">0</span>
+      </div>
+      <div class="hud-pill xp" title="Total XP earned">
+        <span>⭐</span>
+        <span id="hud-xp">0 XP</span>
+      </div>
+      <div class="hud-pill hearts" title="Hearts remaining (lose 1 when accuracy is below 60%)">
+        <span>❤️</span>
+        <span id="hud-hearts">5</span>
+      </div>
+    </div>
+  </header>
+
+  <div id="model-warning" class="banner warning hidden" role="status"></div>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Speaking Path</h2>
+          <span id="hud-level" class="chip">Level 1</span>
+        </div>
+        <div class="xp-bar-track" aria-label="XP progress to next level">
+          <div id="xp-bar-fill" class="xp-bar-fill"></div>
+        </div>
+        <p class="muted small" id="xp-next-label">100 XP to next level</p>
+        <div id="tracks-container" class="tracks-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Focus Sounds</h2>
+          <button id="refill-hearts-btn" class="text-btn hidden" type="button">Refill Hearts</button>
+        </div>
+        <div id="weak-phonemes" class="tag-list">
+          <span class="muted small">Complete a speaking drill to spot tricky sounds.</span>
+        </div>
+      </section>
+    </aside>
+
+    <section class="studio">
+      <div class="studio-card">
+        <div class="drill-meta">
+          <span id="drill-unit-badge" class="chip green">Unit 1</span>
+          <span id="drill-level-badge" class="chip">Beginner</span>
+          <span id="drill-mastered-badge" class="chip blue hidden">Mastered</span>
+        </div>
+
+        <h1 id="drill-title" class="drill-title">Select a speaking drill</h1>
+        <p id="drill-target" class="drill-target"></p>
+        <p id="drill-stress" class="drill-stress"></p>
+        <p id="drill-ipa" class="drill-ipa"></p>
+
+        <div class="playback-row">
+          <button id="listen-normal-btn" class="btn secondary" type="button">🔊 Listen (Normal)</button>
+          <button id="listen-slow-btn" class="btn secondary" type="button">🐢 Listen (Slow)</button>
+          <button id="tip-toggle-btn" class="btn ghost" type="button">💡 Placement Tip</button>
+        </div>
+
+        <div id="drill-tip-box" class="tip-box hidden"></div>
+
+        <div class="recorder-area">
+          <canvas id="waveform" width="600" height="72" aria-label="Microphone waveform"></canvas>
+          <div class="record-controls">
+            <button id="record-btn" class="btn record-btn" type="button">
+              <span class="rec-dot"></span>
+              <span id="record-btn-label">Tap to Speak</span>
+            </button>
+            <span id="record-status" class="muted small">Ready to record</span>
+          </div>
+          <audio id="preview-audio" class="preview-audio hidden" controls></audio>
+        </div>
+
+        <details class="text-fallback">
+          <summary>No microphone handy? Type what you said instead</summary>
+          <div class="text-fallback-row">
+            <input id="transcript-input" type="text"
+              placeholder="Type your spoken phrase here to get stress and IPA feedback..." />
+            <button id="submit-text-btn" class="btn primary" type="button">Check Phrase</button>
+          </div>
+        </details>
+
+        <div class="scoring-note muted small">
+          Mastery: accuracy at or above 80%. Hearts drop by 1 when accuracy is below 60%.
+        </div>
+      </div>
+
+      <section id="feedback-card" class="feedback-card hidden" aria-live="polite">
+        <div class="feedback-header">
+          <div>
+            <h2>Coach Feedback</h2>
+            <span id="feedback-model" class="muted small"></span>
+          </div>
+          <span id="feedback-xp-badge" class="chip green">+0 XP</span>
+        </div>
+
+        <div class="score-grid">
+          <div class="score-box">
+            <span class="score-label">Accuracy</span>
+            <span id="score-accuracy" class="score-value">--</span>
+          </div>
+          <div class="score-box">
+            <span class="score-label">Fluency</span>
+            <span id="score-fluency" class="score-value">--</span>
+          </div>
+          <div class="score-box">
+            <span class="score-label">Prosody</span>
+            <span id="score-prosody" class="score-value">--</span>
+          </div>
+        </div>
+
+        <div class="feedback-body">
+          <p><strong>Heard:</strong> <span id="feedback-heard"></span></p>
+          <p><strong>Strengths:</strong> <span id="feedback-strengths"></span></p>
+          <p><strong>Coach Tip:</strong> <span id="feedback-tip"></span></p>
+          <p><strong>Next Focus:</strong> <span id="feedback-next"></span></p>
+          <div id="feedback-phonemes" class="tag-list"></div>
+        </div>
+
+        <div class="feedback-actions">
+          <button id="retry-drill-btn" class="btn secondary" type="button">Try Again</button>
+          <button id="next-drill-btn" class="btn primary" type="button">Next Drill →</button>
+        </div>
+      </section>
+
+      <section class="panel coach-chat">
+        <div class="panel-header">
+          <h2>Ask Sama</h2>
+        </div>
+        <div id="chat-log" class="chat-log">
+          <div class="chat-msg assistant">Ask me how to shape any English sound, reduce your accent on a tricky word, or
+            check your progress.</div>
+        </div>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" type="text"
+            placeholder="e.g., Why do 'ship' and 'sheep' sound the same when I say them?" autocomplete="off" />
+          <button class="btn primary" type="submit">Send</button>
+        </form>
+      </section>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+
+</html>
