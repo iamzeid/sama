@@ -369,7 +369,13 @@ def invoke_live_text(
         return future.result()
 
 
-async def run_s2s_bridge(websocket: Any, mode: str, target_phrase: str, scenario: str) -> None:
+async def run_s2s_bridge(
+    websocket: Any,
+    mode: str,
+    target_phrase: str,
+    scenario: str,
+    starter: str = "",
+) -> None:
     """Bi-directional audio bridge between browser WebSocket and Gemini Live API."""
     api_key = get_api_key()
     if not api_key:
@@ -401,10 +407,33 @@ async def run_s2s_bridge(websocket: Any, mode: str, target_phrase: str, scenario
                 ):
                     return
 
+                awaiting_greeting_turn = False
+                if mode == "roleplay" and starter.strip():
+                    try:
+                        await _safe_send_json(websocket, {"type": "greeting_start"})
+                        await session.send_client_content(
+                            turns={
+                                "role": "user",
+                                "parts": [
+                                    {
+                                        "text": (
+                                            "Start the roleplay call right now by greeting the learner warmly "
+                                            "out loud in 1-2 short, natural spoken sentences. "
+                                            f"Suggested opening: {starter.strip()}"
+                                        )
+                                    }
+                                ],
+                            },
+                            turn_complete=True,
+                        )
+                        awaiting_greeting_turn = True
+                    except Exception:
+                        awaiting_greeting_turn = False
+
                 stop_event = asyncio.Event()
 
                 async def browser_to_gemini() -> None:
-                    nonlocal client_disconnected
+                    nonlocal client_disconnected, awaiting_greeting_turn
                     while not stop_event.is_set():
                         try:
                             msg = await websocket.receive()
@@ -441,6 +470,7 @@ async def run_s2s_bridge(websocket: Any, mode: str, target_phrase: str, scenario
                         if msg_type == "audio_end":
                             await session.send_realtime_input(audio_stream_end=True)
                         elif msg_type == "text" and payload.get("text"):
+                            awaiting_greeting_turn = False
                             await session.send_client_content(
                                 turns={
                                     "role": "user",
@@ -454,7 +484,8 @@ async def run_s2s_bridge(websocket: Any, mode: str, target_phrase: str, scenario
                             return
 
                 async def gemini_to_browser() -> None:
-                    nonlocal client_disconnected
+                    nonlocal client_disconnected, awaiting_greeting_turn
+                    saw_nonzero_audio = False
                     # Loop receive() because google-genai stops iterating after each turn_complete.
                     while not stop_event.is_set():
                         received_any = False
@@ -471,6 +502,7 @@ async def run_s2s_bridge(websocket: Any, mode: str, target_phrase: str, scenario
                             if not server_content:
                                 continue
                             if getattr(server_content, "interrupted", False):
+                                saw_nonzero_audio = False
                                 if not await _safe_send_json(websocket, {"type": "interrupted"}):
                                     client_disconnected = True
                                     stop_event.set()
@@ -482,8 +514,12 @@ async def run_s2s_bridge(websocket: Any, mode: str, target_phrase: str, scenario
                                     if inline and getattr(inline, "data", None):
                                         data = inline.data
                                         if isinstance(data, (bytes, bytearray)):
+                                            if not saw_nonzero_audio and len(data) <= 4 and not any(data):
+                                                continue
+                                            saw_nonzero_audio = True
                                             b64 = base64.b64encode(data).decode("ascii")
                                         else:
+                                            saw_nonzero_audio = True
                                             b64 = str(data)
                                         if not await _safe_send_json(
                                             websocket,
@@ -498,6 +534,7 @@ async def run_s2s_bridge(websocket: Any, mode: str, target_phrase: str, scenario
                                             return
                             in_tx = getattr(server_content, "input_transcription", None)
                             if in_tx and getattr(in_tx, "text", None):
+                                awaiting_greeting_turn = False
                                 if not await _safe_send_json(
                                     websocket,
                                     {"type": "transcript", "role": "user", "text": in_tx.text},
@@ -514,8 +551,14 @@ async def run_s2s_bridge(websocket: Any, mode: str, target_phrase: str, scenario
                                     client_disconnected = True
                                     stop_event.set()
                                     return
-                            if getattr(server_content, "turn_complete", False):
-                                if not await _safe_send_json(websocket, {"type": "turn_complete"}):
+                            interaction_status = getattr(server_content, "interaction_status", None)
+                            if getattr(server_content, "turn_complete", False) and interaction_status != "IN_PROGRESS":
+                                saw_nonzero_audio = False
+                                payload: dict[str, Any] = {"type": "turn_complete"}
+                                if awaiting_greeting_turn:
+                                    payload["is_greeting"] = True
+                                    awaiting_greeting_turn = False
+                                if not await _safe_send_json(websocket, payload):
                                     client_disconnected = True
                                     stop_event.set()
                                     return

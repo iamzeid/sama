@@ -29,6 +29,19 @@
     s2sProcessor: null,
     s2sMicToken: 0,
     s2sTurns: 0,
+    s2sUserEngaged: false,
+    s2sTurnUserSpeechFrames: 0,
+    s2sAwaitingGreeting: false,
+    s2sTurnCompletePendingPlayback: false,
+    s2sMicMutedByUser: false,
+    s2sMicUnavailable: false,
+    s2sPhase: "connecting",
+    s2sSaving: false,
+    s2sPendingSave: null,
+    s2sMessages: [],
+    s2sActiveUserIdx: null,
+    s2sActiveAssistantIdx: null,
+    s2sKeyboardOpen: false,
     assistantCaption: "",
     userCaption: "",
     showCaptions: true,
@@ -330,40 +343,116 @@
     }
   }
 
+  async function saveS2sCompletion(payload) {
+    const res = await fetchWithTimeout("/api/s2s/complete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await parseJsonResponse(res);
+    if (!res.ok || !data.progress || data.lesson_completed === false) {
+      throw new Error(data.detail || "Could not save lesson completion.");
+    }
+    state.progress = data.progress;
+    state.lessonXp = data.last_xp_gained || state.lessonXp;
+    state.s2sPendingSave = null;
+    updateStats();
+    renderPath();
+    return data;
+  }
+
+  function showCompleteView({ title, subtitle, showRetry = false, xp = null, acc = null }) {
+    const avg = acc !== null
+      ? acc
+      : (state.scores.length
+          ? Math.round(state.scores.reduce((a, b) => a + b, 0) / state.scores.length)
+          : 0);
+    $("lessonProgressFill").style.width = "100%";
+    $("completeTitle").textContent = title || "Lesson complete!";
+    const sub = $("completeSubtitle");
+    sub.textContent = subtitle || "";
+    sub.classList.toggle("hidden", !subtitle);
+    $("completeRetryBtn").classList.toggle("hidden", !showRetry);
+    $("completeXp").textContent = `+${xp !== null ? xp : state.lessonXp}`;
+    $("completeAcc").textContent = `${avg}%`;
+    $("completeStreak").textContent = state.progress.streak ?? 1;
+    showView("complete");
+  }
+
   async function finishLesson() {
-    const wasRoleplay = state.currentLesson && state.currentLesson.mode === "roleplay";
-    const completedTurns = state.s2sTurns;
-    const lessonId = state.currentLesson ? state.currentLesson.id : null;
+    if (state.s2sSaving) return;
+    const lesson = state.currentLesson;
+    const wasRoleplay = Boolean(lesson && lesson.mode === "roleplay");
+    const lessonId = lesson ? lesson.id : null;
+    const effectiveTurns = state.s2sTurns > 0 ? state.s2sTurns : (state.s2sUserEngaged ? 1 : 0);
+
+    if (wasRoleplay && effectiveTurns === 0) {
+      showCallNotice(
+        "Say or type at least one message to Max so this lesson can be marked finished.",
+        [
+          {
+            label: "Keep Talking",
+            className: "pill-btn primary",
+            onClick: () => {
+              hideCallNotice();
+              if (state.s2sReady && state.s2sPhase === "paused" && !state.s2sMicUnavailable) {
+                startS2sMicStream();
+              }
+            },
+          },
+          {
+            label: "Exit Without Saving",
+            className: "pill-btn",
+            onClick: () => {
+              hideCallNotice();
+              closeS2s();
+              renderPath();
+              showView("home");
+            },
+          },
+        ],
+        "warn"
+      );
+      return;
+    }
 
     stopRecording();
     closeS2s();
 
-    if (wasRoleplay && lessonId && completedTurns > 0) {
+    if (wasRoleplay && lessonId) {
+      state.s2sSaving = true;
+      const endBtn = $("callEndBtn");
+      endBtn.disabled = true;
+      endBtn.textContent = "Saving…";
+      const payload = { lesson_id: lessonId, turns: effectiveTurns };
       try {
-        const res = await fetchWithTimeout("/api/s2s/complete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ lesson_id: lessonId, turns: completedTurns }),
+        const data = await saveS2sCompletion(payload);
+        const title = data.lesson_title || lesson.title;
+        showCompleteView({
+          title: "Lesson complete!",
+          subtitle: `${title} is now marked complete.`,
+          acc: 95,
         });
-        const data = await parseJsonResponse(res);
-        if (res.ok && data.progress) {
-          state.progress = data.progress;
-          state.lessonXp = data.last_xp_gained || state.lessonXp;
-          updateStats();
-        }
-      } catch {
-        // Keep completion screen responsive even if saving XP fails transiently.
+      } catch (err) {
+        state.s2sPendingSave = payload;
+        showCompleteView({
+          title: "Almost done!",
+          subtitle: `${err && err.message ? err.message : "Could not save your progress."} Tap Retry Save to mark this lesson finished.`,
+          showRetry: true,
+          acc: 95,
+        });
+      } finally {
+        state.s2sSaving = false;
+        endBtn.disabled = false;
+        updateCallProgressUI();
       }
+      return;
     }
 
-    const avg = state.scores.length
-      ? Math.round(state.scores.reduce((a, b) => a + b, 0) / state.scores.length)
-      : 0;
-    $("lessonProgressFill").style.width = "100%";
-    $("completeXp").textContent = `+${state.lessonXp}`;
-    $("completeAcc").textContent = `${avg}%`;
-    $("completeStreak").textContent = state.progress.streak ?? 1;
-    showView("complete");
+    showCompleteView({
+      title: "Lesson complete!",
+      subtitle: lesson ? `${lesson.title} is done.` : "",
+    });
   }
 
   /* Waveform helpers */
@@ -532,17 +621,189 @@
     return out.buffer;
   }
 
-  function renderCaptions(fallback = "") {
+  function hideCallNotice() {
+    const notice = $("callNotice");
+    if (!notice) return;
+    notice.classList.add("hidden");
+    notice.classList.remove("error");
+    $("callNoticeText").textContent = "";
+    $("callNoticeActions").innerHTML = "";
+  }
+
+  function showCallNotice(text, actions = [], tone = "warn") {
+    const notice = $("callNotice");
+    if (!notice) return;
+    notice.classList.remove("hidden", "error");
+    if (tone === "error") notice.classList.add("error");
+    $("callNoticeText").textContent = text || "";
+    const actionsEl = $("callNoticeActions");
+    actionsEl.innerHTML = "";
+    for (const act of actions) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = act.className || "pill-btn";
+      btn.textContent = act.label;
+      btn.addEventListener("click", act.onClick);
+      actionsEl.appendChild(btn);
+    }
+  }
+
+  function setMicLevel(level) {
+    const clamped = Math.max(0, Math.min(1, level || 0));
+    const wrap = document.querySelector(".call-orb-wrap");
+    if (wrap) wrap.style.setProperty("--mic-level", clamped.toFixed(3));
+    const orb = $("callOrb");
+    if (orb) orb.style.setProperty("--mic-level", clamped.toFixed(3));
+  }
+
+  function updateCallProgressUI() {
+    const badge = $("callProgressBadge");
+    const endBtn = $("callEndBtn");
+    const goalHint = $("callGoalHint");
+    const turns = state.s2sTurns;
+    const readyToFinish = turns > 0 || state.s2sUserEngaged;
+
+    if (badge) {
+      badge.classList.toggle("ready", readyToFinish);
+      if (turns > 0) {
+        badge.textContent = `✓ ${turns} ${turns === 1 ? "turn" : "turns"} · Ready to finish`;
+      } else if (state.s2sUserEngaged) {
+        badge.textContent = "✓ Spoke with Max · Ready to finish";
+      } else {
+        badge.textContent = "0 turns · Speak to finish";
+      }
+    }
+
+    if (goalHint) {
+      if (readyToFinish) {
+        goalHint.textContent = "Great practice! Keep chatting or tap Finish to earn XP.";
+      } else {
+        goalHint.textContent = "Have a quick chat with Max to finish this lesson.";
+      }
+    }
+
+    if (endBtn && !state.s2sSaving) {
+      endBtn.classList.toggle("ready", readyToFinish);
+      endBtn.textContent = readyToFinish ? "✓ Finish" : "End Call";
+    }
+  }
+
+  function setCallPhase(phase, statusOverride = "", subOverride = "") {
+    state.s2sPhase = phase;
+    const orb = $("callOrb");
+    const orbWrap = document.querySelector(".call-orb-wrap");
+    const icon = $("callOrbIcon");
+    const status = $("callStatus");
+    const sub = $("callSubStatus");
+    const talkBtn = $("callTalkBtn");
+
+    if (orb) {
+      orb.className = `call-orb ${phase}`;
+      orb.disabled = phase === "connecting" || phase === "error";
+    }
+    if (orbWrap) {
+      orbWrap.classList.toggle("listening", phase === "listening");
+    }
+    if (phase !== "listening") {
+      setMicLevel(0);
+    }
+
+    talkBtn.classList.remove("is-listening", "is-interrupt");
+
+    if (phase === "connecting") {
+      icon.textContent = "⏳";
+      status.textContent = statusOverride || "Connecting to Max…";
+      sub.textContent = subOverride || "You'll hear Max greet you in a moment";
+      talkBtn.disabled = true;
+      talkBtn.textContent = "Connecting…";
+    } else if (phase === "thinking") {
+      icon.textContent = "💭";
+      status.textContent = statusOverride || "Max is thinking…";
+      sub.textContent = subOverride || "Just a moment";
+      talkBtn.disabled = !state.s2sReady;
+      talkBtn.textContent = "Speak";
+    } else if (phase === "max-speaking") {
+      icon.textContent = "🔊";
+      status.textContent = statusOverride || "Max is speaking…";
+      sub.textContent = subOverride || "Tap orb or Interrupt to jump in";
+      talkBtn.disabled = !state.s2sReady;
+      talkBtn.classList.add("is-interrupt");
+      talkBtn.textContent = "Interrupt";
+    } else if (phase === "listening") {
+      icon.textContent = "🎙️";
+      status.textContent = statusOverride || "Listening to you…";
+      sub.textContent = subOverride || "Pause when done, or tap Send";
+      talkBtn.disabled = !state.s2sReady;
+      talkBtn.classList.add("is-listening");
+      talkBtn.textContent = "Send";
+    } else if (phase === "paused") {
+      icon.textContent = "🎤";
+      status.textContent = statusOverride || "Your turn";
+      sub.textContent = subOverride || (state.s2sMicUnavailable ? "Type your reply below" : "Tap Speak or the orb to reply");
+      talkBtn.disabled = !state.s2sReady;
+      talkBtn.textContent = "Speak";
+    } else if (phase === "disconnected") {
+      icon.textContent = "🔌";
+      status.textContent = statusOverride || "Call disconnected";
+      sub.textContent = subOverride || (state.s2sTurns > 0 || state.s2sUserEngaged ? "Your turns are saved — reconnect or tap Finish." : "Tap Reconnect to try again.");
+      talkBtn.disabled = false;
+      talkBtn.textContent = "Reconnect";
+    } else if (phase === "error") {
+      icon.textContent = "⚠️";
+      status.textContent = statusOverride || "Could not connect to Max";
+      sub.textContent = subOverride || "Check your connection or API key, then try again.";
+      talkBtn.disabled = false;
+      talkBtn.className = "btn-main call-primary-btn";
+      talkBtn.textContent = "Retry";
+      if (orb) orb.disabled = false;
+    }
+  }
+
+  function renderCaptions() {
     const cap = $("callCaptions");
-    const lines = [];
-    if (state.userCaption) lines.push(`You: ${state.userCaption}`);
-    if (state.assistantCaption) lines.push(`Max: ${state.assistantCaption}`);
-    cap.textContent = lines.length ? lines.join("\n") : fallback;
+    if (!cap) return;
+    cap.innerHTML = "";
+    for (const msg of state.s2sMessages) {
+      if (!msg.text || !msg.text.trim()) continue;
+      const bubble = document.createElement("div");
+      bubble.className = `chat-bubble ${msg.role}`;
+      const role = document.createElement("span");
+      role.className = "chat-role";
+      role.textContent = msg.role === "user" ? "You" : "Max";
+      const body = document.createElement("span");
+      body.textContent = msg.text.trim();
+      bubble.appendChild(role);
+      bubble.appendChild(body);
+      cap.appendChild(bubble);
+    }
+    cap.scrollTop = cap.scrollHeight;
+  }
+
+  function appendCaptionDelta(role, text) {
+    if (!text) return;
+    if (role === "assistant") {
+      if (state.s2sActiveAssistantIdx === null) {
+        state.s2sMessages.push({ role: "assistant", text: "" });
+        state.s2sActiveAssistantIdx = state.s2sMessages.length - 1;
+      }
+      state.s2sMessages[state.s2sActiveAssistantIdx].text += text;
+    } else {
+      if (state.s2sActiveUserIdx === null) {
+        state.s2sMessages.push({ role: "user", text: "" });
+        state.s2sActiveUserIdx = state.s2sMessages.length - 1;
+      }
+      state.s2sMessages[state.s2sActiveUserIdx].text += text;
+    }
+    renderCaptions();
   }
 
   function stopPlayback() {
+    state.s2sTurnCompletePendingPlayback = false;
     for (const src of state.playbackSources) {
-      try { src.stop(); } catch {}
+      try {
+        src.onended = null;
+        src.stop();
+      } catch {}
     }
     state.playbackSources = [];
     if (state.playbackCtx) {
@@ -570,61 +831,69 @@
     return state.playbackCtx;
   }
 
-  async function startS2sMicStream() {
-    if (!state.s2sWs || state.s2sWs.readyState !== WebSocket.OPEN) return;
-    const token = ++state.s2sMicToken;
-    stopPlayback();
-    await ensurePlaybackCtx();
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (
-        token !== state.s2sMicToken ||
-        !state.s2sWs ||
-        state.s2sWs.readyState !== WebSocket.OPEN
-      ) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
+  async function ensureS2sMicGraph() {
+    if (state.s2sStream && state.s2sAudioCtx && state.s2sProcessor) {
+      if (state.s2sAudioCtx.state === "suspended") {
+        await state.s2sAudioCtx.resume().catch(() => {});
       }
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === "suspended") {
-        await ctx.resume().catch(() => {});
-      }
-      const src = ctx.createMediaStreamSource(stream);
-      const proc = ctx.createScriptProcessor(4096, 1, 1);
-
-      proc.onaudioprocess = (ev) => {
-        if (!state.s2sStreaming || !state.s2sWs || state.s2sWs.readyState !== WebSocket.OPEN) return;
-        if (state.s2sWs.bufferedAmount > 256 * 1024) return;
-        const input = ev.inputBuffer.getChannelData(0);
-        const pcm16 = downsampleTo16kInt16(input, ctx.sampleRate);
-        state.s2sWs.send(pcm16);
-      };
-
-      src.connect(proc);
-      proc.connect(ctx.destination);
-      state.s2sStream = stream;
-      state.s2sAudioCtx = ctx;
-      state.s2sProcessor = proc;
-      state.s2sStreaming = true;
-      state.userCaption = "";
-      state.assistantCaption = "";
-      $("callOrb").classList.add("speaking");
-      $("callTalkBtn").textContent = "Done Speaking";
-      $("callStatus").textContent = "Listening live…";
-    } catch {
-      if (token === state.s2sMicToken) {
-        $("callStatus").textContent = "Microphone access denied.";
-      }
+      return true;
     }
+    const token = ++state.s2sMicToken;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    if (
+      token !== state.s2sMicToken ||
+      !state.s2sWs ||
+      state.s2sWs.readyState !== WebSocket.OPEN
+    ) {
+      stream.getTracks().forEach((t) => t.stop());
+      return false;
+    }
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") {
+      await ctx.resume().catch(() => {});
+    }
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+
+    proc.onaudioprocess = (ev) => {
+      if (!state.s2sStreaming || !state.s2sWs || state.s2sWs.readyState !== WebSocket.OPEN) return;
+      const input = ev.inputBuffer.getChannelData(0);
+      let sumSq = 0;
+      for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+      const rms = Math.sqrt(sumSq / Math.max(input.length, 1));
+      setMicLevel(Math.min(1, rms * 8));
+      if (rms > 0.025) {
+        state.s2sTurnUserSpeechFrames += 1;
+        if (state.s2sTurnUserSpeechFrames >= 3 && !state.s2sUserEngaged) {
+          state.s2sUserEngaged = true;
+          state.s2sAwaitingGreeting = false;
+          updateCallProgressUI();
+        }
+      }
+      if (state.s2sWs.bufferedAmount > 256 * 1024) return;
+      const pcm16 = downsampleTo16kInt16(input, ctx.sampleRate);
+      state.s2sWs.send(pcm16);
+    };
+
+    src.connect(proc);
+    proc.connect(ctx.destination);
+    state.s2sStream = stream;
+    state.s2sAudioCtx = ctx;
+    state.s2sProcessor = proc;
+    state.s2sMicUnavailable = false;
+    return true;
   }
 
-  function stopS2sMicStream(sendEnd = false) {
+  function releaseS2sMicGraph() {
     state.s2sMicToken += 1;
     state.s2sStreaming = false;
-    if (sendEnd && state.s2sWs && state.s2sWs.readyState === WebSocket.OPEN) {
-      state.s2sWs.send(JSON.stringify({ type: "audio_end" }));
-      $("callStatus").textContent = "Listening to reply…";
-    }
+    setMicLevel(0);
     if (state.s2sProcessor) {
       state.s2sProcessor.onaudioprocess = null;
       state.s2sProcessor.disconnect();
@@ -638,8 +907,64 @@
       state.s2sAudioCtx.close().catch(() => {});
       state.s2sAudioCtx = null;
     }
-    $("callTalkBtn").textContent = "Speak";
-    $("callOrb").classList.remove("speaking");
+  }
+
+  function pauseS2sMic(sendEnd = false) {
+    state.s2sStreaming = false;
+    setMicLevel(0);
+    if (sendEnd && state.s2sWs && state.s2sWs.readyState === WebSocket.OPEN) {
+      state.s2sWs.send(JSON.stringify({ type: "audio_end" }));
+      state.s2sActiveUserIdx = null;
+      setCallPhase("thinking", "Max is thinking…", "Waiting for Max's reply…");
+    }
+  }
+
+  async function startS2sMicStream(userInitiated = false) {
+    if (!state.s2sWs || state.s2sWs.readyState !== WebSocket.OPEN) return;
+    hideCallNotice();
+    if (userInitiated) {
+      state.s2sMicMutedByUser = false;
+      state.s2sAwaitingGreeting = false;
+    }
+    stopPlayback();
+    state.s2sActiveAssistantIdx = null;
+    state.s2sActiveUserIdx = null;
+    state.s2sTurnUserSpeechFrames = 0;
+    await ensurePlaybackCtx();
+    try {
+      const ok = await ensureS2sMicGraph();
+      if (!ok || !state.s2sWs || state.s2sWs.readyState !== WebSocket.OPEN) return;
+      state.s2sStreaming = true;
+      setCallPhase("listening");
+    } catch (err) {
+      const isDenied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
+      if (userInitiated) {
+        state.s2sMicUnavailable = true;
+        setCallPhase("paused", "Microphone unavailable", "Use the keyboard button below to type to Max.");
+        $("callTypeFallback").classList.remove("hidden");
+        state.s2sKeyboardOpen = true;
+        showCallNotice(
+          isDenied
+            ? "Microphone access was blocked. Allow mic permission in your browser, or type your reply to Max below."
+            : "No microphone detected. You can still type your reply to Max below.",
+          [],
+          "warn"
+        );
+      } else {
+        // Browsers may block auto-opening mic without a fresh click gesture; let user tap Speak.
+        setCallPhase("paused", "Your turn", "Tap Speak to reply to Max");
+      }
+    }
+  }
+
+  function handleMaxFinishedSpeaking() {
+    state.s2sActiveAssistantIdx = null;
+    if (!state.s2sReady || !state.s2sWs || state.s2sWs.readyState !== WebSocket.OPEN) return;
+    if (state.s2sKeyboardOpen || state.s2sMicUnavailable || state.s2sMicMutedByUser) {
+      setCallPhase("paused", "Your turn", state.s2sKeyboardOpen ? "Type your reply below or tap Speak" : "Tap Speak to reply");
+      return;
+    }
+    startS2sMicStream(false);
   }
 
   function playPcm24k(base64Data) {
@@ -668,15 +993,52 @@
     const startAt = Math.max(state.nextPlayTime, ctx.currentTime);
     src.onended = () => {
       state.playbackSources = state.playbackSources.filter((s) => s !== src);
+      if (state.playbackSources.length === 0 && state.s2sTurnCompletePendingPlayback) {
+        state.s2sTurnCompletePendingPlayback = false;
+        handleMaxFinishedSpeaking();
+      }
     };
     state.playbackSources.push(src);
     src.start(startAt);
     state.nextPlayTime = startAt + buf.duration;
   }
 
+  function sendS2sTextReply(rawText) {
+    const text = (rawText || "").trim();
+    if (!text || !state.s2sWs || state.s2sWs.readyState !== WebSocket.OPEN) return;
+    hideCallNotice();
+    pauseS2sMic(false);
+    stopPlayback();
+    state.s2sActiveAssistantIdx = null;
+    state.s2sActiveUserIdx = null;
+    state.s2sMessages.push({ role: "user", text });
+    renderCaptions();
+    state.s2sUserEngaged = true;
+    state.s2sAwaitingGreeting = false;
+    updateCallProgressUI();
+    state.s2sWs.send(JSON.stringify({ type: "text", text }));
+    $("callTextInput").value = "";
+    setCallPhase("thinking", "Max is thinking…", "Waiting for Max's reply…");
+  }
+
+  function handlePrimaryCallAction() {
+    if (state.s2sPhase === "disconnected" || state.s2sPhase === "error") {
+      const shouldPreserve = state.s2sMessages.length > 0 || state.s2sTurns > 0 || state.s2sUserEngaged;
+      if (state.currentLesson) openLiveCall(state.currentLesson, { reconnect: shouldPreserve });
+      return;
+    }
+    if (!state.s2sReady) return;
+    if (state.s2sPhase === "listening" && state.s2sStreaming) {
+      state.s2sMicMutedByUser = false;
+      pauseS2sMic(true);
+    } else {
+      startS2sMicStream(true);
+    }
+  }
+
   function closeS2s() {
     state.s2sIntentionalClose = true;
-    stopS2sMicStream(false);
+    releaseS2sMicGraph();
     closePlaybackCtx();
     if (state.s2sWs) {
       const ws = state.s2sWs;
@@ -691,24 +1053,47 @@
     }
   }
 
-  function openLiveCall(lesson) {
+  function openLiveCall(lesson, options = {}) {
+    const isReconnect = Boolean(options.reconnect);
     closeS2s();
+    hideCallNotice();
     state.s2sIntentionalClose = false;
-    state.s2sTurns = 0;
-    state.assistantCaption = "";
-    state.userCaption = "";
+    state.s2sAwaitingGreeting = false;
+    state.s2sTurnCompletePendingPlayback = false;
+    state.s2sMicMutedByUser = false;
+    state.s2sActiveAssistantIdx = null;
+    state.s2sActiveUserIdx = null;
+    if (!isReconnect) {
+      state.s2sTurns = 0;
+      state.s2sUserEngaged = false;
+      state.s2sTurnUserSpeechFrames = 0;
+      state.s2sMessages = [];
+      state.s2sPendingSave = null;
+      state.s2sKeyboardOpen = false;
+      state.s2sMicUnavailable = false;
+      $("callTypeFallback").classList.add("hidden");
+      $("callTextInput").value = "";
+    }
 
+    ensurePlaybackCtx().catch(() => {});
     showView("call");
     $("callScenario").textContent = lesson.title;
-    $("callStatus").textContent = "Connecting…";
-    $("callTalkBtn").disabled = true;
-    const cap = $("callCaptions");
-    cap.style.whiteSpace = "pre-line";
-    cap.textContent = lesson.starter || "";
-    cap.classList.toggle("hidden", !state.showCaptions);
+    $("callCaptions").classList.toggle("hidden", !state.showCaptions);
+    $("captionToggleBtn").classList.toggle("active", state.showCaptions);
+    $("captionToggleBtn").setAttribute("aria-pressed", String(state.showCaptions));
+    renderCaptions();
+    updateCallProgressUI();
+    setCallPhase(
+      "connecting",
+      isReconnect ? "Reconnecting to Max…" : "Connecting to Max…",
+      isReconnect ? "Picking up where you left off" : "You'll hear Max greet you in a moment"
+    );
 
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws/s2s?mode=roleplay&lesson_id=${encodeURIComponent(lesson.id)}`);
+    const greetFlag = isReconnect ? "&greet=0" : "&greet=1";
+    const ws = new WebSocket(
+      `${proto}://${location.host}/ws/s2s?mode=roleplay&lesson_id=${encodeURIComponent(lesson.id)}${greetFlag}`
+    );
     state.s2sWs = ws;
 
     ws.onmessage = (ev) => {
@@ -721,56 +1106,76 @@
       }
       if (msg.type === "ready") {
         state.s2sReady = true;
-        $("callTalkBtn").disabled = false;
-        $("callStatus").textContent = "Connected · Tap Speak";
+        if (isReconnect) {
+          setCallPhase("paused", "Reconnected · Your turn", "Tap Speak to keep chatting");
+        } else {
+          setCallPhase("thinking", "Max is getting ready…", "Wait a second for Max's greeting");
+        }
+      } else if (msg.type === "greeting_start") {
+        state.s2sAwaitingGreeting = true;
+        setCallPhase("thinking", "Max is greeting you…", "Listen up, then reply naturally");
       } else if (msg.type === "audio" && msg.data) {
-        $("callOrb").classList.add("speaking");
-        $("callStatus").textContent = "Speaking…";
+        if (state.s2sStreaming) {
+          pauseS2sMic(false);
+          state.s2sActiveUserIdx = null;
+        }
+        setCallPhase("max-speaking");
         playPcm24k(msg.data);
       } else if (msg.type === "interrupted") {
         stopPlayback();
-        $("callOrb").classList.remove("speaking");
-      } else if (msg.type === "transcript" && msg.text) {
-        if (msg.role === "assistant") {
-          state.assistantCaption += msg.text;
-        } else if (msg.role === "user") {
-          state.userCaption += msg.text;
+        state.s2sActiveAssistantIdx = null;
+        if (!state.s2sStreaming) {
+          setCallPhase("paused", "Your turn", "Tap Speak to continue");
         }
-        renderCaptions(lesson.starter || "");
+      } else if (msg.type === "transcript" && msg.text) {
+        if (msg.role === "user") {
+          state.s2sUserEngaged = true;
+          state.s2sAwaitingGreeting = false;
+          updateCallProgressUI();
+          appendCaptionDelta("user", msg.text);
+        } else if (msg.role === "assistant") {
+          if (state.s2sStreaming) {
+            pauseS2sMic(false);
+            state.s2sActiveUserIdx = null;
+          }
+          appendCaptionDelta("assistant", msg.text);
+        }
       } else if (msg.type === "turn_complete") {
-        $("callOrb").classList.remove("speaking");
-        $("callStatus").textContent = "Tap Speak to reply";
-        state.s2sTurns += 1;
-        state.scores.push(95);
-        state.lessonXp += 10;
+        const isGreeting = Boolean(msg.is_greeting || state.s2sAwaitingGreeting);
+        state.s2sAwaitingGreeting = false;
+        if (!isGreeting) {
+          state.s2sTurns += 1;
+          state.scores.push(95);
+          state.lessonXp += 10;
+          updateCallProgressUI();
+        }
+        if (state.playbackSources.length > 0) {
+          state.s2sTurnCompletePendingPlayback = true;
+        } else {
+          handleMaxFinishedSpeaking();
+        }
       } else if (msg.type === "info" && msg.message) {
-        $("callStatus").textContent = msg.message;
+        $("callSubStatus").textContent = msg.message;
       } else if (msg.type === "error") {
         state.s2sReady = false;
-        stopS2sMicStream(false);
-        $("callTalkBtn").disabled = true;
-        $("callStatus").textContent = msg.message || "Live Call failed to connect.";
+        releaseS2sMicGraph();
+        setCallPhase("error", "Live Call couldn't connect", msg.message || "Try again in a moment.");
       }
     };
 
     ws.onerror = () => {
       if (state.s2sWs !== ws) return;
       state.s2sReady = false;
-      $("callTalkBtn").disabled = true;
-      $("callStatus").textContent = "WebSocket connection failed.";
+      setCallPhase("error", "Connection failed", "Could not reach the Live Call server.");
     };
 
     ws.onclose = () => {
       if (state.s2sWs !== ws) return;
       state.s2sReady = false;
       state.s2sWs = null;
-      stopS2sMicStream(false);
-      $("callTalkBtn").disabled = true;
-      if (!state.s2sIntentionalClose) {
-        const current = $("callStatus").textContent || "";
-        if (!/failed|error|not set|authentication/i.test(current)) {
-          $("callStatus").textContent = "Call disconnected. Exit and reopen to reconnect.";
-        }
+      releaseS2sMicGraph();
+      if (!state.s2sIntentionalClose && state.s2sPhase !== "error") {
+        setCallPhase("disconnected");
       }
     };
   }
@@ -796,6 +1201,7 @@
 
   $("closeCallBtn").addEventListener("click", () => {
     closeS2s();
+    hideCallNotice();
     renderPath();
     showView("home");
   });
@@ -819,16 +1225,52 @@
   $("explainBtn").addEventListener("click", requestExplain);
   $("continueBtn").addEventListener("click", advanceAfterFeedback);
 
-  $("callTalkBtn").addEventListener("click", () => {
-    if (!state.s2sReady) return;
-    if (state.s2sStreaming) stopS2sMicStream(true);
-    else startS2sMicStream();
+  $("callTalkBtn").addEventListener("click", handlePrimaryCallAction);
+  $("callOrb").addEventListener("click", handlePrimaryCallAction);
+
+  $("callKeyboardBtn").addEventListener("click", () => {
+    const form = $("callTypeFallback");
+    state.s2sKeyboardOpen = form.classList.contains("hidden");
+    form.classList.toggle("hidden", !state.s2sKeyboardOpen);
+    if (state.s2sKeyboardOpen) {
+      if (state.s2sStreaming) pauseS2sMic(false);
+      $("callTextInput").focus();
+    }
+  });
+
+  $("callTypeFallback").addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendS2sTextReply($("callTextInput").value);
   });
 
   $("callEndBtn").addEventListener("click", finishLesson);
   $("captionToggleBtn").addEventListener("click", () => {
     state.showCaptions = !state.showCaptions;
     $("callCaptions").classList.toggle("hidden", !state.showCaptions);
+    $("captionToggleBtn").classList.toggle("active", state.showCaptions);
+    $("captionToggleBtn").setAttribute("aria-pressed", String(state.showCaptions));
+  });
+
+  $("completeRetryBtn").addEventListener("click", async () => {
+    if (!state.s2sPendingSave || state.s2sSaving) return;
+    state.s2sSaving = true;
+    const btn = $("completeRetryBtn");
+    btn.disabled = true;
+    btn.textContent = "Saving…";
+    try {
+      const data = await saveS2sCompletion(state.s2sPendingSave);
+      showCompleteView({
+        title: "Lesson complete!",
+        subtitle: `${data.lesson_title || "Lesson"} is now marked complete.`,
+        acc: 95,
+      });
+    } catch (err) {
+      $("completeSubtitle").textContent = `${err && err.message ? err.message : "Still couldn't save."} Check the server and try again.`;
+    } finally {
+      state.s2sSaving = false;
+      btn.disabled = false;
+      btn.textContent = "Retry Save";
+    }
   });
 
   $("completeNextBtn").addEventListener("click", () => {
