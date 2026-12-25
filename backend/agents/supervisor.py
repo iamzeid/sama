@@ -42,8 +42,70 @@ def _compact_state_summary(state: TutorState) -> str:
     )
 
 
+def _fast_route_for_explicit_intent(
+    state: TutorState,
+    visited: set[str],
+) -> RouteDecision | None:
+    """Route unambiguous UI intents directly to avoid 3-5 redundant supervisor LLM round-trips."""
+    intent = state.get("intent", "auto")
+    if intent == "auto":
+        return None
+
+    if intent == "explain":
+        if "pronunciation_coach" not in visited:
+            return RouteDecision(
+                next_agent="pronunciation_coach",
+                reasoning="Explain mode routes directly to pronunciation coach.",
+            )
+        return RouteDecision(next_agent="FINISH", reasoning="Explanation complete.")
+
+    if intent == "next_lesson":
+        if "curriculum_planner" not in visited:
+            return RouteDecision(
+                next_agent="curriculum_planner",
+                reasoning="Next-lesson request routes to curriculum planner.",
+            )
+        return RouteDecision(next_agent="FINISH", reasoning="Recommendation complete.")
+
+    if intent == "status":
+        return RouteDecision(next_agent="FINISH", reasoning="Status turn complete.")
+
+    if intent == "roleplay":
+        if "speaking_partner" not in visited:
+            return RouteDecision(
+                next_agent="speaking_partner",
+                reasoning="Roleplay turn routes to speaking partner.",
+            )
+        if "progress_tracker" not in visited:
+            return RouteDecision(
+                next_agent="progress_tracker",
+                reasoning="Save roleplay XP after speaking partner replies.",
+            )
+        return RouteDecision(next_agent="FINISH", reasoning="Roleplay turn complete.")
+
+    if intent == "speak_drill":
+        if "pronunciation_coach" not in visited:
+            return RouteDecision(
+                next_agent="pronunciation_coach",
+                reasoning="Drill turn routes to pronunciation coach.",
+            )
+        if "progress_tracker" not in visited:
+            return RouteDecision(
+                next_agent="progress_tracker",
+                reasoning="Persist drill score, XP, streak, and weak sounds.",
+            )
+        if state.get("is_last_exercise") and "curriculum_planner" not in visited:
+            return RouteDecision(
+                next_agent="curriculum_planner",
+                reasoning="Final exercise completed; recommend next lesson.",
+            )
+        return RouteDecision(next_agent="FINISH", reasoning="Drill feedback complete.")
+
+    return None
+
+
 def supervisor_node(state: TutorState) -> dict[str, Any]:
-    """Supervisor LangGraph node routed over low-latency Gemini Live models."""
+    """Supervisor LangGraph node: fast-path for explicit intents, live LLM for 'auto'."""
     step_count = int(state.get("step_count", 0))
     max_steps = int(state.get("max_steps", 8))
     visited = set(state.get("visited_agents", []))
@@ -52,18 +114,23 @@ def supervisor_node(state: TutorState) -> dict[str, Any]:
     if step_count >= max_steps:
         decision = RouteDecision(next_agent="FINISH", reasoning="Reached safe step cap.")
     else:
-        decision, model_used = invoke_structured_fast(
-            schema=RouteDecision,
-            system_prompt=SUPERVISOR_SYSTEM_PROMPT,
-            user_prompt=_compact_state_summary(state),
-            task="router",
-            temperature=0.0,
-        )
-        if decision.next_agent != "FINISH" and decision.next_agent in visited:
-            decision = RouteDecision(
-                next_agent="FINISH",
-                reasoning=f"Stopped to avoid repeating '{decision.next_agent}'.",
+        fast = _fast_route_for_explicit_intent(state, visited)
+        if fast is not None:
+            decision = fast
+            model_used = "fast-route"
+        else:
+            decision, model_used = invoke_structured_fast(
+                schema=RouteDecision,
+                system_prompt=SUPERVISOR_SYSTEM_PROMPT,
+                user_prompt=_compact_state_summary(state),
+                task="router",
+                temperature=0.0,
             )
+            if decision.next_agent != "FINISH" and decision.next_agent in visited:
+                decision = RouteDecision(
+                    next_agent="FINISH",
+                    reasoning=f"Stopped to avoid repeating '{decision.next_agent}'.",
+                )
 
     trace = list(state.get("trace", []))
     trace.append(

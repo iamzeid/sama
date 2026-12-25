@@ -91,6 +91,8 @@ def pronunciation_coach_node(state: TutorState) -> dict[str, Any]:
     transcript = state.get("user_transcript", "")
 
     report = align_words(target, transcript, exercise)
+    if not report.get("focus_sounds") and lesson.get("focus_sounds"):
+        report["focus_sounds"] = list(lesson["focus_sounds"])
     explain_mode = state.get("intent") == "explain"
 
     issues = [

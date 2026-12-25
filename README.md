@@ -1,15 +1,14 @@
 # LinguaSpeak — Low-Latency LangGraph Supervisor & Gemini Live S2S Tutor
 
-A Duolingo-style English speaking and pronunciation web app backed by a **100% live LangGraph Supervisor multi-agent architecture** optimized for low latency using **Gemini Live / S2S models**.
+A Duolingo-style English speaking and pronunciation web app backed by a **100% live LangGraph multi-agent architecture** with **fast Gemini REST structured outputs** for turn evaluation and **Gemini Live native Speech-to-Speech (S2S)** for real-time voice roleplay.
 
 There is **no demo mode** and no fake agent fallbacks. Set `GOOGLE_API_KEY` (or configure `ollama` / `openai`) in `.env` before running.
 
-## Why It's Fast
-- **Interactive tasks use Gemini Live** (`backend/s2s.py` + `backend/llm.py`): `supervisor`, `pronunciation_coach`, `speaking_partner`, and Max **✨ Explain** all run on the low-latency Gemini Live WebSocket model chain (`gemini-4-live`, `gemini-3.8-live`, `gemini-3.1-flash-live-preview`, `gemini-live-2.5-flash-native-audio`, `gemini-3.8-live-extended-thinking`) instead of slow standard REST `generateContent` calls.
-- **Working-model caching**: Once a Live model succeeds, it's promoted to the front of the chain in memory so subsequent turns don't waste seconds re-probing unavailable models.
-- **Fewer hot-path hops**: Mid-lesson drill cards skip `curriculum_planner` until `is_last_exercise=True` (or when `intent="next_lesson"`), cutting two sequential LLM calls off every card.
-- **Background tasks stay on standard models**: `curriculum_planner` uses `task="background"`.
-- **Native S2S Live Call (`/ws/s2s`)**: Streams real **16kHz mono PCM16** mic audio directly to Gemini Live and plays back native **24kHz PCM16** audio with live captions.
+## Why It's Fast & Reliable
+- **Text/structured agents use persistent Gemini REST** (`backend/llm.py`): `pronunciation_coach`, `speaking_partner`, `curriculum_planner`, Max **✨ Explain**, and the `auto` `supervisor` run on `gemini-3.5-flash-lite` (with automatic fallback to `gemini-3.6-flash`, `gemini-3.8-flash`, and `gemini-2.5-flash-lite`) using **native JSON Schema structured outputs**, reused HTTP keep-alive clients, model-aware `thinking_level`, bounded timeouts, jittered retries, and failure cooldowns.
+- **No wasted sequential hops** (`backend/agents/supervisor.py`): Explicit UI intents (`speak_drill`, `explain`, `roleplay`, `next_lesson`) route directly without 3–5 redundant supervisor LLM round-trips per turn, while `intent="auto"` still routes through the live LLM supervisor.
+- **Native S2S Live Call (`/ws/s2s`)** (`backend/s2s.py`): Streams real **16kHz mono PCM16** mic audio to Gemini Live (`gemini-live-1`, `gemini-4-live`, `gemini-3.8-live`, `gemini-3.1-flash-live-preview`, `gemini-2.5-flash-native-audio-preview-12-2025`) on `v1beta` with model-specific `thinking_config`, multi-turn `receive()` looping, barge-in interruption handling, live streaming captions, and clean disconnect handling.
+- **Opt-in Live text mode**: Set `USE_LIVE_FOR_TEXT=1` in `.env` only if you explicitly want text/JSON agents routed over Gemini Live WebSockets.
 
 ## Quick Start (Windows 11)
 1. Copy `.env.example` to `.env` and set `GOOGLE_API_KEY`.
