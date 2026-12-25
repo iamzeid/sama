@@ -384,6 +384,146 @@ class TestLinguaSpeakLogic(unittest.TestCase):
         self.assertEqual(s2s._cached_working_target, ("gemini-live-1", "v1beta"))
         self.assertNotIn("error", types_seen)
 
+    def test_s2s_bridge_greeting_zero_pcm_and_in_progress_guard(self) -> None:
+        sent_to_browser: list[dict] = []
+        client_contents: list[dict] = []
+        user_sent = asyncio.Event()
+        browser_msgs = [
+            {"type": "websocket.receive", "text": json.dumps({"type": "text", "text": "One latte please"})},
+            {"type": "websocket.receive", "text": json.dumps({"type": "end"})},
+        ]
+
+        class _FakeWS:
+            async def send_json(self, payload):
+                sent_to_browser.append(payload)
+
+            async def receive(self):
+                if browser_msgs:
+                    msg = browser_msgs.pop(0)
+                    if '"end"' in msg.get("text", ""):
+                        await asyncio.sleep(0.02)
+                    else:
+                        await asyncio.sleep(0.005)
+                    return msg
+                await asyncio.sleep(0.05)
+                return {"type": "websocket.disconnect"}
+
+        turn_counter = {"n": 0}
+
+        class _FakeSession:
+            async def send_realtime_input(self, **kwargs):
+                return None
+
+            async def send_client_content(self, **kwargs):
+                client_contents.append(kwargs)
+                if len(client_contents) >= 2:
+                    user_sent.set()
+
+            async def receive(self):
+                turn_counter["n"] += 1
+                if turn_counter["n"] == 1:
+                    # Intermediate turn_complete with IN_PROGRESS + leading zero-PCM chunk.
+                    yield types.SimpleNamespace(
+                        go_away=None,
+                        server_content=types.SimpleNamespace(
+                            interrupted=False,
+                            model_turn=types.SimpleNamespace(
+                                parts=[
+                                    types.SimpleNamespace(
+                                        inline_data=types.SimpleNamespace(data=b"\x00\x00", mime_type="audio/pcm;rate=24000")
+                                    ),
+                                    types.SimpleNamespace(
+                                        inline_data=types.SimpleNamespace(data=b"\x01\x02\x03\x04\x05\x06", mime_type="audio/pcm;rate=24000")
+                                    ),
+                                ]
+                            ),
+                            input_transcription=None,
+                            output_transcription=types.SimpleNamespace(text="Hi! Welcome!"),
+                            turn_complete=True,
+                            interaction_status="IN_PROGRESS",
+                        ),
+                    )
+                    yield types.SimpleNamespace(
+                        go_away=None,
+                        server_content=types.SimpleNamespace(
+                            interrupted=False,
+                            model_turn=None,
+                            input_transcription=None,
+                            output_transcription=None,
+                            turn_complete=True,
+                            interaction_status="IDLE",
+                        ),
+                    )
+                elif turn_counter["n"] == 2:
+                    await user_sent.wait()
+                    yield types.SimpleNamespace(
+                        go_away=None,
+                        server_content=types.SimpleNamespace(
+                            interrupted=False,
+                            model_turn=None,
+                            input_transcription=types.SimpleNamespace(text="One latte please"),
+                            output_transcription=types.SimpleNamespace(text="Sure, coming right up!"),
+                            turn_complete=True,
+                            interaction_status="IDLE",
+                        ),
+                    )
+                else:
+                    return
+
+        class _FakeConnCM:
+            async def __aenter__(self):
+                return _FakeSession()
+
+            async def __aexit__(self, *args):
+                return False
+
+        fake_genai = types.ModuleType("google.genai")
+
+        class _FakeClient:
+            def __init__(self, **kwargs):
+                self.aio = types.SimpleNamespace(
+                    live=types.SimpleNamespace(connect=lambda **kw: _FakeConnCM())
+                )
+
+        fake_genai.Client = _FakeClient
+        fake_google = types.ModuleType("google")
+        fake_google.genai = fake_genai
+
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_API_KEY": "test-key"}, clear=False),
+            mock.patch.dict(sys.modules, {"google": fake_google, "google.genai": fake_genai}),
+        ):
+            asyncio.run(
+                s2s.run_s2s_bridge(
+                    _FakeWS(),
+                    mode="roleplay",
+                    target_phrase="",
+                    scenario="Cafe",
+                    starter="Hi there! Welcome to Morning Cup.",
+                )
+            )
+
+        types_seen = [m["type"] for m in sent_to_browser]
+        self.assertEqual(types_seen[:2], ["ready", "greeting_start"])
+        self.assertEqual(len(client_contents), 2)
+        audio_msgs = [m for m in sent_to_browser if m["type"] == "audio"]
+        self.assertEqual(len(audio_msgs), 1)
+        turn_completes = [m for m in sent_to_browser if m["type"] == "turn_complete"]
+        self.assertEqual(len(turn_completes), 2)
+        self.assertTrue(turn_completes[0].get("is_greeting"))
+        self.assertFalse(turn_completes[1].get("is_greeting", False))
+
+    def test_roleplay_progress_marks_completed(self) -> None:
+        updated, gained = update_progress_record(
+            default_progress(),
+            "u2-l1",
+            accuracy_score=95,
+            focus_sounds=["/æ/", "/r/"],
+            xp_bonus=min(max(0, 60 - 1), 10) * 5,
+        )
+        self.assertIn("u2-l1", updated["completed_lessons"])
+        self.assertEqual(gained, 80)
+
 
 if __name__ == "__main__":
     unittest.main()

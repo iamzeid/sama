@@ -87,22 +87,44 @@
     <section id="viewCall" class="view hidden">
       <header class="lesson-bar">
         <button id="closeCallBtn" class="icon-btn" type="button" aria-label="Exit call">✕</button>
-        <span class="max-pill">✨ MAX · Live Call</span>
-        <button id="captionToggleBtn" class="icon-btn" type="button" aria-label="Toggle captions">CC</button>
+        <div class="call-header-center">
+          <span class="max-pill">✨ MAX · Live Call</span>
+          <span id="callProgressBadge" class="call-progress-badge">0 turns · Speak to finish</span>
+        </div>
+        <button id="captionToggleBtn" class="icon-btn active" type="button" aria-label="Toggle captions" aria-pressed="true">CC</button>
       </header>
 
       <main class="call-stage">
-        <p id="callScenario" class="card-prompt">Ordering coffee</p>
-        <div id="callOrb" class="call-orb">
-          <span id="callOrbIcon">🎙️</span>
+        <h2 id="callScenario" class="call-scenario">Ordering coffee</h2>
+        <p id="callGoalHint" class="call-goal-hint">Have a quick chat with Max to finish this lesson.</p>
+
+        <div class="call-orb-wrap">
+          <div id="callOrbRing" class="call-orb-ring" aria-hidden="true"></div>
+          <button id="callOrb" class="call-orb connecting" type="button" aria-label="Live call microphone control">
+            <span id="callOrbIcon">⏳</span>
+          </button>
         </div>
-        <p id="callStatus" class="mic-status">Tap to talk</p>
-        <div id="callCaptions" class="call-captions hidden"></div>
+
+        <p id="callStatus" class="call-status">Connecting to Max…</p>
+        <p id="callSubStatus" class="call-substatus">You'll hear Max greet you in a moment</p>
+
+        <div id="callNotice" class="call-notice hidden" role="status">
+          <p id="callNoticeText"></p>
+          <div id="callNoticeActions" class="call-notice-actions"></div>
+        </div>
+
+        <div id="callCaptions" class="call-captions" aria-live="polite"></div>
+
+        <form id="callTypeFallback" class="type-fallback call-type-fallback hidden">
+          <input id="callTextInput" type="text" placeholder="Type your reply to Max…" autocomplete="off" />
+          <button id="callTextSendBtn" class="pill-btn primary" type="submit">Send</button>
+        </form>
       </main>
 
       <footer class="call-footer">
-        <button id="callTalkBtn" class="btn-main" type="button">Speak</button>
-        <button id="callEndBtn" class="btn-danger" type="button">Finish</button>
+        <button id="callKeyboardBtn" class="icon-btn call-kb-btn" type="button" aria-label="Type reply instead" title="Type a reply">⌨️</button>
+        <button id="callTalkBtn" class="btn-main call-primary-btn" type="button" disabled>Connecting…</button>
+        <button id="callEndBtn" class="btn-end-call" type="button">End Call</button>
       </footer>
     </section>
 
@@ -111,6 +133,7 @@
       <main class="complete-stage">
         <div class="trophy">🎉</div>
         <h1 id="completeTitle">Lesson complete!</h1>
+        <p id="completeSubtitle" class="card-prompt hidden"></p>
         <div class="reward-row">
           <div class="reward-card xp">
             <span>XP</span>
@@ -125,7 +148,10 @@
             <strong id="completeStreak">1</strong>
           </div>
         </div>
-        <button id="completeNextBtn" class="btn-main" type="button">Continue</button>
+        <div class="complete-actions">
+          <button id="completeRetryBtn" class="btn-outline hidden" type="button">Retry Save</button>
+          <button id="completeNextBtn" class="btn-main" type="button">Continue</button>
+        </div>
       </main>
     </section>
   </div>

@@ -38,7 +38,7 @@ class TurnRequest(BaseModel):
 
 class S2sCompleteRequest(BaseModel):
     lesson_id: str = "u2-l1"
-    turns: int = Field(default=1, ge=1, le=50)
+    turns: int = Field(default=1, ge=1)
 
 
 def _map_agent_error(exc: Exception) -> HTTPException:
@@ -152,14 +152,16 @@ def complete_s2s_lesson(payload: S2sCompleteRequest) -> dict:
     updated, xp_gained = update_progress_record(
         progress=current,
         lesson_id=lesson["id"],
-        accuracy_score=95 if payload.turns >= 1 else None,
+        accuracy_score=95,
         focus_sounds=lesson.get("focus_sounds", []),
-        xp_bonus=max(0, (payload.turns - 1) * 5),
+        xp_bonus=min(max(0, payload.turns - 1), 10) * 5,
     )
     save_progress(updated)
     return {
         "progress": updated,
         "last_xp_gained": xp_gained,
+        "lesson_completed": lesson["id"] in updated.get("completed_lessons", []),
+        "lesson_title": lesson["title"],
         "recommended_lesson_id": get_next_lesson_id(updated.get("completed_lessons", []), lesson["id"]),
     }
 
@@ -171,9 +173,17 @@ async def s2s_socket(websocket: WebSocket) -> None:
     lesson_id = websocket.query_params.get("lesson_id", "u2-l1")
     lesson = get_lesson(lesson_id)
     target_phrase = websocket.query_params.get("target", "")
+    greet = websocket.query_params.get("greet", "1") != "0"
     scenario = lesson.get("scenario", "Everyday English conversation.")
+    starter = lesson.get("starter", "") if greet else ""
     try:
-        await run_s2s_bridge(websocket, mode=mode, target_phrase=target_phrase, scenario=scenario)
+        await run_s2s_bridge(
+            websocket,
+            mode=mode,
+            target_phrase=target_phrase,
+            scenario=scenario,
+            starter=starter,
+        )
     except WebSocketDisconnect:
         return
     finally:
