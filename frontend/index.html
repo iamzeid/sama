@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LinguaSpeak</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- HOME PATH VIEW -->
+    <section id="viewHome" class="view">
+      <header class="home-bar">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true">◎</span>
+          <strong>LinguaSpeak</strong>
+        </div>
+        <div class="stats">
+          <span class="stat">🔥 <b id="homeStreak">1</b></span>
+          <span class="stat xp">⚡ <b id="homeXp">0</b></span>
+          <span class="stat heart">❤️ <b id="homeHearts">5</b></span>
+          <button id="themeBtn" class="icon-btn" type="button" aria-label="Toggle theme">☀️</button>
+        </div>
+      </header>
+
+      <main class="path-wrap">
+        <div id="pathList" class="path-list" aria-label="Your learning path"></div>
+      </main>
+
+      <div class="home-cta">
+        <button id="startNextBtn" class="btn-main" type="button">Start Lesson</button>
+      </div>
+    </section>
+
+    <!-- ONE-CARD FOCUS LESSON VIEW -->
+    <section id="viewLesson" class="view hidden">
+      <header class="lesson-bar">
+        <button id="closeLessonBtn" class="icon-btn" type="button" aria-label="Exit lesson">✕</button>
+        <div class="bar-track">
+          <div id="lessonProgressFill" class="bar-fill" style="width: 0%"></div>
+        </div>
+        <span class="stat heart">❤️ <b id="lessonHearts">5</b></span>
+      </header>
+
+      <main class="card-stage">
+        <p id="cardPrompt" class="card-prompt">Say this aloud</p>
+        <h1 id="cardPhrase" class="card-phrase">Hello, nice to meet you</h1>
+
+        <div class="listen-row">
+          <button id="listenBtn" class="pill-btn" type="button">🔊 Listen</button>
+          <button id="slowBtn" class="pill-btn" type="button">🐢 Slow</button>
+        </div>
+
+        <button id="micBtn" class="mic-circle" type="button" aria-label="Tap to speak">
+          <span id="micIcon">🎤</span>
+        </button>
+        <p id="micStatus" class="mic-status">Tap to speak</p>
+
+        <div id="waveform" class="waveform" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+
+        <div id="typeFallback" class="type-fallback hidden">
+          <input id="manualInput" type="text" placeholder="Type what you said…" autocomplete="off" />
+          <button id="manualSendBtn" class="pill-btn primary" type="button">Check</button>
+        </div>
+      </main>
+
+      <!-- Bottom Feedback Sheet (appears after speaking) -->
+      <footer id="feedbackSheet" class="feedback-sheet hidden">
+        <div class="sheet-inner">
+          <div class="sheet-text">
+            <strong id="sheetTitle">Nice!</strong>
+            <p id="sheetMessage">Clear and natural.</p>
+            <p id="explainBox" class="explain-box hidden"></p>
+          </div>
+          <div class="sheet-actions">
+            <button id="explainBtn" class="btn-outline hidden" type="button">✨ Explain</button>
+            <button id="continueBtn" class="btn-main" type="button">Continue</button>
+          </div>
+        </div>
+      </footer>
+    </section>
+
+    <!-- MAX-STYLE LIVE SPEAKING CALL VIEW -->
+    <section id="viewCall" class="view hidden">
+      <header class="lesson-bar">
+        <button id="closeCallBtn" class="icon-btn" type="button" aria-label="Exit call">✕</button>
+        <span class="max-pill">✨ MAX · Live Call</span>
+        <button id="captionToggleBtn" class="icon-btn" type="button" aria-label="Toggle captions">CC</button>
+      </header>
+
+      <main class="call-stage">
+        <p id="callScenario" class="card-prompt">Ordering coffee</p>
+        <div id="callOrb" class="call-orb">
+          <span id="callOrbIcon">🎙️</span>
+        </div>
+        <p id="callStatus" class="mic-status">Tap to talk</p>
+        <div id="callCaptions" class="call-captions hidden"></div>
+      </main>
+
+      <footer class="call-footer">
+        <button id="callTalkBtn" class="btn-main" type="button">Speak</button>
+        <button id="callEndBtn" class="btn-danger" type="button">Finish</button>
+      </footer>
+    </section>
+
+    <!-- LESSON COMPLETE VIEW -->
+    <section id="viewComplete" class="view hidden">
+      <main class="complete-stage">
+        <div class="trophy">🎉</div>
+        <h1 id="completeTitle">Lesson complete!</h1>
+        <div class="reward-row">
+          <div class="reward-card xp">
+            <span>XP</span>
+            <strong id="completeXp">+20</strong>
+          </div>
+          <div class="reward-card acc">
+            <span>Accuracy</span>
+            <strong id="completeAcc">100%</strong>
+          </div>
+          <div class="reward-card streak">
+            <span>Streak</span>
+            <strong id="completeStreak">1</strong>
+          </div>
+        </div>
+        <button id="completeNextBtn" class="btn-main" type="button">Continue</button>
+      </main>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

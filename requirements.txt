@@ -1,0 +1,15 @@
+# Core runtime & LangGraph multi-agent orchestration
+langgraph>=0.2.60
+langchain-core>=0.3.28
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+python-dotenv>=1.0.1
+
+# Gemini agent LLM + native Speech-to-Speech (S2S) Live API
+langchain-google-genai>=2.1.0
+google-genai>=1.10.0
+
+# Optional extra providers
+# langchain-ollama>=0.2.0
+# langchain-openai>=0.2.0
