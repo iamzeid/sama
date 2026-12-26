@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    (function () {
+      var scheme = "light dark";
+      try {
+        var stored = localStorage.getItem("color-scheme");
+        if (stored === "light" || stored === "dark") {
+          scheme = stored;
+          document.documentElement.setAttribute("data-theme", stored);
+        }
+        if (localStorage.getItem("linguaspeak_sfx_muted_v1") === "1") {
+          document.documentElement.setAttribute("data-sfx", "muted");
+        }
+      } catch (e) {}
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) meta.content = scheme;
+    })();
+  </script>
+  <title>LinguaSpeak</title>
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+</head>
+<body>
+  <div class="app">
+    <!-- HOME PATH VIEW -->
+    <section id="viewHome" class="view">
+      <header class="home-bar">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true">◎</span>
+          <div class="brand-text">
+            <strong>LinguaSpeak</strong>
+            <span class="brand-sub">Speaking Tutor</span>
+          </div>
+        </div>
+        <div class="stats">
+          <span class="stat streak" title="Daily streak"><span aria-hidden="true">🔥</span> <b id="homeStreak">1</b></span>
+          <span class="stat xp" title="Total XP"><span aria-hidden="true">⚡</span> <b id="homeXp">0</b></span>
+          <span class="stat heart" title="Hearts"><span aria-hidden="true">❤️</span> <b id="homeHearts">5</b></span>
+          <button class="icon-btn sfx-toggle" type="button" aria-label="Mute sound effects" aria-pressed="false" title="Mute sound effects">
+            <span class="sfx-icon sfx-icon-on" aria-hidden="true">🔊</span>
+            <span class="sfx-icon sfx-icon-off" aria-hidden="true">🔇</span>
+            <span class="sr-only">Mute sound effects</span>
+          </button>
+          <button class="icon-btn theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle theme">
+            <span class="theme-icon theme-icon-sun" aria-hidden="true">☀️</span>
+            <span class="theme-icon theme-icon-moon" aria-hidden="true">🌙</span>
+            <span class="sr-only">Switch color theme</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="homeNotice" class="home-notice hidden" role="status"></div>
+
+      <main class="path-wrap">
+        <section class="goal-card" aria-label="Daily progress">
+          <div class="goal-top">
+            <div>
+              <span class="goal-eyebrow">Daily Goal</span>
+              <strong id="dailyGoalText" class="goal-value">0 / 60 XP</strong>
+            </div>
+            <div class="goal-meta">
+              <span id="completedCountBadge" class="meta-pill">0 / 0 lessons</span>
+              <button id="resetProgressBtn" class="ghost-btn" type="button" title="Reset progress">Reset</button>
+            </div>
+          </div>
+          <div class="bar-track goal-track" role="progressbar" aria-label="Daily XP progress" aria-valuemin="0" aria-valuemax="60" aria-valuenow="0" id="dailyGoalBar">
+            <div id="dailyGoalFill" class="bar-fill" style="width: 0%"></div>
+          </div>
+          <div id="goalFoot" class="goal-foot hidden">
+            <span id="avgAccuracyText" class="accuracy-note hidden"></span>
+          </div>
+        </section>
+
+        <div id="pathList" class="path-list" aria-label="Your learning path"></div>
+      </main>
+
+      <div class="home-cta">
+        <button id="startNextBtn" class="btn-main" type="button">Start Lesson</button>
+      </div>
+    </section>
+
+    <!-- ONE-CARD FOCUS LESSON VIEW -->
+    <section id="viewLesson" class="view hidden">
+      <header class="lesson-bar">
+        <button id="closeLessonBtn" class="icon-btn" type="button" aria-label="Exit lesson" title="Exit lesson">✕</button>
+        <div class="lesson-progress-wrap">
+          <div class="bar-track">
+            <div id="lessonProgressFill" class="bar-fill" style="width: 0%"></div>
+          </div>
+          <span id="lessonStepText" class="lesson-step-text">1 / 3</span>
+        </div>
+        <div class="header-actions">
+          <span class="stat heart" title="Hearts"><span aria-hidden="true">❤️</span> <b id="lessonHearts">5</b></span>
+          <button class="icon-btn sfx-toggle" type="button" aria-label="Mute sound effects" aria-pressed="false" title="Mute sound effects">
+            <span class="sfx-icon sfx-icon-on" aria-hidden="true">🔊</span>
+            <span class="sfx-icon sfx-icon-off" aria-hidden="true">🔇</span>
+            <span class="sr-only">Mute sound effects</span>
+          </button>
+          <button class="icon-btn theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle theme">
+            <span class="theme-icon theme-icon-sun" aria-hidden="true">☀️</span>
+            <span class="theme-icon theme-icon-moon" aria-hidden="true">🌙</span>
+            <span class="sr-only">Switch color theme</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="card-stage">
+        <div class="lesson-card">
+          <span id="cardLessonBadge" class="lesson-badge">Unit 1 · Polite Greetings</span>
+          <p id="cardPrompt" class="card-prompt">Say this aloud</p>
+          <h1 id="cardPhrase" class="card-phrase">Hello, nice to meet you</h1>
+
+          <div id="cardHints" class="hint-strip hidden">
+            <span id="cardStress" class="hint-chip stress"></span>
+            <span id="cardIpa" class="hint-chip ipa"></span>
+          </div>
+
+          <div class="listen-row">
+            <button id="listenBtn" class="pill-btn" type="button"><span aria-hidden="true">🔊</span> Listen</button>
+            <button id="slowBtn" class="pill-btn" type="button"><span aria-hidden="true">🐢</span> Slow</button>
+            <button id="hintToggleBtn" class="pill-btn" type="button" aria-pressed="false"><span aria-hidden="true">💡</span> Hints</button>
+          </div>
+        </div>
+
+        <div class="mic-area">
+          <button id="micBtn" class="mic-circle" type="button" aria-label="Tap to speak">
+            <span id="micIcon" aria-hidden="true">🎤</span>
+          </button>
+          <p id="micStatus" class="mic-status">Tap to speak</p>
+
+          <div id="waveform" class="waveform" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+      </main>
+
+      <!-- Bottom Feedback Sheet (appears after speaking) -->
+      <footer id="feedbackSheet" class="feedback-sheet hidden" aria-live="polite">
+        <div class="sheet-inner">
+          <div class="sheet-text">
+            <div class="sheet-title-row">
+              <span id="sheetIcon" class="sheet-icon" aria-hidden="true">✓</span>
+              <strong id="sheetTitle">Nice!</strong>
+              <span id="sheetScore" class="sheet-score hidden"></span>
+            </div>
+            <div id="wordChips" class="word-chips hidden"></div>
+            <p id="sheetMessage">Clear and natural.</p>
+            <p id="explainBox" class="explain-box hidden"></p>
+          </div>
+          <div class="sheet-actions">
+            <button id="explainBtn" class="btn-outline hidden" type="button"><span aria-hidden="true">✨</span> Explain</button>
+            <button id="continueBtn" class="btn-main" type="button">Continue</button>
+          </div>
+        </div>
+      </footer>
+    </section>
+
+    <!-- MAX-STYLE LIVE SPEAKING CALL VIEW -->
+    <section id="viewCall" class="view hidden">
+      <header class="lesson-bar">
+        <button id="closeCallBtn" class="icon-btn" type="button" aria-label="Exit call" title="Exit call">✕</button>
+        <div class="call-header-center">
+          <span class="max-pill">✨ MAX · Live Call</span>
+          <span id="callProgressBadge" class="call-progress-badge">0 turns · Speak to finish</span>
+        </div>
+        <div class="header-actions">
+          <button id="captionToggleBtn" class="icon-btn active" type="button" aria-label="Toggle captions" aria-pressed="true" title="Toggle captions">CC</button>
+          <button class="icon-btn sfx-toggle" type="button" aria-label="Mute sound effects" aria-pressed="false" title="Mute sound effects">
+            <span class="sfx-icon sfx-icon-on" aria-hidden="true">🔊</span>
+            <span class="sfx-icon sfx-icon-off" aria-hidden="true">🔇</span>
+            <span class="sr-only">Mute sound effects</span>
+          </button>
+          <button class="icon-btn theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle theme">
+            <span class="theme-icon theme-icon-sun" aria-hidden="true">☀️</span>
+            <span class="theme-icon theme-icon-moon" aria-hidden="true">🌙</span>
+            <span class="sr-only">Switch color theme</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="call-stage">
+        <h2 id="callScenario" class="call-scenario">Ordering coffee</h2>
+        <p id="callGoalHint" class="call-goal-hint">Have a quick chat with Max to finish this lesson.</p>
+
+        <div class="call-orb-wrap">
+          <div id="callOrbRing" class="call-orb-ring" aria-hidden="true"></div>
+          <button id="callOrb" class="call-orb connecting" type="button" aria-label="Live call microphone control">
+            <span id="callOrbIcon" aria-hidden="true">⏳</span>
+          </button>
+        </div>
+
+        <p id="callStatus" class="call-status">Connecting to Max…</p>
+        <p id="callSubStatus" class="call-substatus">You'll hear Max greet you in a moment</p>
+
+        <div id="callNotice" class="call-notice hidden" role="status">
+          <p id="callNoticeText"></p>
+          <div id="callNoticeActions" class="call-notice-actions"></div>
+        </div>
+
+        <div id="callCaptions" class="call-captions" aria-live="polite"></div>
+      </main>
+
+      <footer class="call-footer">
+        <button id="callTalkBtn" class="btn-main call-primary-btn" type="button" disabled>Connecting…</button>
+        <button id="callEndBtn" class="btn-end-call" type="button">End Call</button>
+      </footer>
+    </section>
+
+    <!-- LESSON COMPLETE VIEW -->
+    <section id="viewComplete" class="view hidden">
+      <header class="lesson-bar">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true">◎</span>
+          <strong>LinguaSpeak</strong>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn sfx-toggle" type="button" aria-label="Mute sound effects" aria-pressed="false" title="Mute sound effects">
+            <span class="sfx-icon sfx-icon-on" aria-hidden="true">🔊</span>
+            <span class="sfx-icon sfx-icon-off" aria-hidden="true">🔇</span>
+            <span class="sr-only">Mute sound effects</span>
+          </button>
+          <button class="icon-btn theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle theme">
+            <span class="theme-icon theme-icon-sun" aria-hidden="true">☀️</span>
+            <span class="theme-icon theme-icon-moon" aria-hidden="true">🌙</span>
+            <span class="sr-only">Switch color theme</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="complete-stage">
+        <div class="trophy" aria-hidden="true">🎉</div>
+        <h1 id="completeTitle">Lesson complete!</h1>
+        <p id="completeSubtitle" class="card-prompt hidden"></p>
+        <div class="reward-row">
+          <div class="reward-card xp">
+            <span>XP Earned</span>
+            <strong id="completeXp">+20</strong>
+          </div>
+          <div class="reward-card acc">
+            <span>Accuracy</span>
+            <strong id="completeAcc">100%</strong>
+          </div>
+          <div class="reward-card streak">
+            <span>Streak</span>
+            <strong id="completeStreak">1</strong>
+          </div>
+        </div>
+        <div class="complete-actions">
+          <button id="completeRetryBtn" class="btn-outline hidden" type="button">Retry Save</button>
+          <button id="completeNextBtn" class="btn-main" type="button">Continue</button>
+        </div>
+      </main>
+    </section>
+  </div>
+
+  <!-- Confirmation dialog for resetting progress -->
+  <dialog id="resetDialog" class="app-dialog" aria-labelledby="resetDialogTitle">
+    <h2 id="resetDialogTitle">Reset progress?</h2>
+    <p>This clears your XP, streak, hearts, and completed lessons.</p>
+    <div class="dialog-actions">
+      <button id="resetCancelBtn" class="pill-btn" type="button">Cancel</button>
+      <button id="resetConfirmBtn" class="btn-danger dialog-danger-btn" type="button">Reset</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>
