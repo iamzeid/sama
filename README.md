@@ -2,7 +2,7 @@
 
 # Sama
 
-This repo started as a personal challenge: take one use case—an adaptive AI English speaking and pronunciation coach—and rebuild it across different agent architectures to see how each approach actually holds up in code. I named it **Sama** because it's easy to pronounce across languages and carries good meanings in a few of them (sky/elevation in Arabic, harmony in Sanskrit, respect in Japanese).
+This repo started as a challenge: take one use case—an adaptive AI English speaking and pronunciation coach—and rebuild it across different agent architectures to see how each approach actually holds up in code. I named it **Sama** because it's easy to pronounce across languages and carries good meanings in a few of them (sky/elevation in Arabic, harmony in Sanskrit, respect in Japanese).
 
 `main` is just the index and reflection. The actual work lives across the branches below, in the order I built them.
 
